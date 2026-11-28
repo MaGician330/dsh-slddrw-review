@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Drawing standards check",
+    "description": "Checks SolidWorks drawings against GB/T drafting standards with a local MechVL model, using structured drawing data instead of exported images.",
+    "detail": "docs/DETAIL.md"
+  }
+}

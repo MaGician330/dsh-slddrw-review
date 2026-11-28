@@ -1,0 +1,169 @@
+{
+  "id": "gbt-mechanical-drawing",
+  "title": "机械工程图规范性检查（GB/T + 车间可制造性）",
+  "version": "1.1.0",
+  "note": "检查项只依据从 SolidWorks 工程图读取的结构化数据与确定性预标记判定；数据不足时判 uncertain，不臆测。",
+  "items": [
+    {
+      "id": "sheet-format",
+      "title": "图纸幅面与图框",
+      "standard": "GB/T 14689",
+      "severity": "high",
+      "question": "图幅是否为 A0~A4 标准幅面之一，宽高与幅面名称一致（A3=420×297、A4=210×297，横竖向均可），模板/图框名称是否存在。"
+    },
+    {
+      "id": "scale",
+      "title": "比例",
+      "standard": "GB/T 14690",
+      "severity": "high",
+      "question": "依据 scaleNote：优先比例判 pass；允许但不优先的比例只作提示，不要判 fail；完全不在比例系列内才判 fail。SolidWorks 的“1:0.5”等于 2:1，属于非规范写法，应判 fail 并建议改为 2:1。"
+    },
+    {
+      "id": "title-block",
+      "title": "标题栏栏目",
+      "standard": "GB/T 10609.1",
+      "severity": "high",
+      "question": "标题栏是否齐全：图号、名称、材料、表面处理、版本/修订、设计/审核/批准、日期、比例、张次、单位。结构化数据只有 customProps 时只能判断自定义属性；标题栏静态文字读不到时判 uncertain 并建议人工核对。"
+    },
+    {
+      "id": "tolerance-block",
+      "title": "公差块与单位",
+      "standard": "GB/T 1804 / 企业规范",
+      "severity": "medium",
+      "question": "是否标注单位（默认 mm）与未注公差等级；未注公差是否与尺寸精度（precision）一致。数据中没有公差块字段时判 uncertain，不要判 fail。"
+    },
+    {
+      "id": "revision-table",
+      "title": "修订记录与版本",
+      "standard": "GB/T 10609.1",
+      "severity": "low",
+      "question": "修订表/版本号是否与自定义属性中的版本一致；修订栏是否为空。没有修订表或版本属性时判 uncertain。"
+    },
+    {
+      "id": "line-types",
+      "title": "图线与图层",
+      "standard": "GB/T 4457.4",
+      "severity": "medium",
+      "question": "图层是否区分粗实线、细实线、虚线、点画线、中心线；是否存在线宽/线型混用。三层数据都读不到时判 uncertain。"
+    },
+    {
+      "id": "lettering",
+      "title": "字体与字号",
+      "standard": "GB/T 14691",
+      "severity": "low",
+      "question": "字体是否为长仿宋/黑体类规范字体、字号是否统一。数据无字体信息时判 uncertain。"
+    },
+    {
+      "id": "views",
+      "title": "视图完整性与比例",
+      "standard": "GB/T 4458.1",
+      "severity": "high",
+      "question": "视图是否覆盖全部特征（主视图 + 必要的投影/剖视/局部放大）、各视图比例是否协调、第一角投影是否一致、视图数量是否合理。"
+    },
+    {
+      "id": "view-labels",
+      "title": "剖视/局部放大标签",
+      "standard": "GB/T 4458.1",
+      "severity": "medium",
+      "question": "剖视图、局部放大视图是否有标签（A-A、I 等）并与剖切符号/放大部位对应；标签缺失或命名不规范需指出。数据只有视图名称与类型时按名称判断，不足则判 uncertain。"
+    },
+    {
+      "id": "crowding",
+      "title": "视图与标注拥挤",
+      "standard": "车间可读性",
+      "severity": "low",
+      "question": "视图、尺寸、注释是否相互遮挡或过于拥挤导致误读。结构化数据无法判断版面，只有在尺寸/注释数量异常集中时才提示，否则判 uncertain。"
+    },
+    {
+      "id": "dimensions",
+      "title": "尺寸完整性与标注质量",
+      "standard": "GB/T 4458.4",
+      "severity": "high",
+      "question": "检查：① missingOverallDimensions 非空（模型外形尺寸无对应标注）→ fail，属于缺总尺寸；② 是否有重复标注、封闭尺寸链、过约束（同一特征标两次）；③ 精度 precision 是否统一；④ 箭头样式是否一致；⑤ 特征是否被完整定位与定形。不同视图/不同特征出现相同数值只是提示，不能据此判 fail。"
+    },
+    {
+      "id": "overridden-dims",
+      "title": "尺寸值被覆盖",
+      "standard": "数据一致性",
+      "severity": "critical",
+      "question": "overriddenDimensions 是 SolidWorks 中尺寸文本被手工改写的数量（打印值与模型值不一致）。只要大于 0 就是 Critical，判 fail，并列出被覆盖的尺寸名称。"
+    },
+    {
+      "id": "dangling-annotations",
+      "title": "悬空/失效标注",
+      "standard": "数据一致性",
+      "severity": "high",
+      "question": "danglingAnnotations 是参考几何已丢失的尺寸/注释数量。大于 0 说明标注指向的几何不存在，判 fail。"
+    },
+    {
+      "id": "hole-callouts",
+      "title": "孔标注完整性",
+      "standard": "GB/T 4458.4 / 企业规范",
+      "severity": "high",
+      "question": "孔是否标注完整：直径、深度或 THRU、螺纹规格/等级/深度、沉孔/锪平、数量（4X）；是否有孔特征但无直径尺寸。有中心标记却无直径尺寸、或孔标注数量明显少于孔特征时判 fail 或 uncertain。"
+    },
+    {
+      "id": "fits",
+      "title": "极限与配合",
+      "standard": "GB/T 1800.1",
+      "severity": "high",
+      "question": "配合尺寸是否标注公差代号或极限偏差；代号与数值是否成对；是否存在只写代号无公差、或公差与代号矛盾的尺寸；公差是否与特征重要性匹配（不要给非关键特征过紧公差）。"
+    },
+    {
+      "id": "surface-finish",
+      "title": "表面粗糙度",
+      "standard": "GB/T 131",
+      "severity": "medium",
+      "question": "是否有粗糙度符号及 Ra 数值、标注位置是否合理；若无符号且技术要求中也无统一说明，判 fail 或 uncertain（数据读不到且无符号时判 uncertain 并建议人工确认）。"
+    },
+    {
+      "id": "gd-and-t",
+      "title": "几何公差与基准",
+      "standard": "GB/T 1182",
+      "severity": "medium",
+      "question": "形位公差框格是否完整（符号/公差值/基准）、基准是否合理；referencedDatums 中引用的基准字母是否都有对应基准标识（undefinedDatums 非空 → fail）。无几何公差需求时可不标。"
+    },
+    {
+      "id": "datums",
+      "title": "基准定义与引用",
+      "standard": "GB/T 1182",
+      "severity": "high",
+      "question": "所有在公差框中引用的基准（A、B、C…）都必须在图上定义；基准应选稳定、可测量的表面。undefinedDatums 非空即判 fail。"
+    },
+    {
+      "id": "technical-requirements",
+      "title": "技术要求",
+      "standard": "GB/T 4458.1",
+      "severity": "medium",
+      "question": "是否有技术要求：去毛刺/倒钝、表面处理、热处理、材料、未注公差、未注圆角等；注释之间是否矛盾、拼写是否正确。技术要求常在图纸格式中读不到，缺失时判 uncertain 并建议人工确认。"
+    },
+    {
+      "id": "manufacturability",
+      "title": "可制造性提示",
+      "standard": "车间工艺",
+      "severity": "low",
+      "question": "内圆角是否需要退刀半径、螺纹深度与钻孔深度是否匹配、薄壁与难加工特征是否有提示。没有模型几何时只能判 uncertain，不要臆测。"
+    },
+    {
+      "id": "bom",
+      "title": "明细栏",
+      "standard": "GB/T 10609.2",
+      "severity": "high",
+      "question": "明细栏是否自下而上填写、序号/代号/名称/数量/材料是否齐全、与图中序号球标是否对应。零件图（referencedModelKind=零件）无明细栏属正常；装配体而 bomRows=0 时判 uncertain 并建议人工核对。"
+    },
+    {
+      "id": "bom-balloons",
+      "title": "明细栏与球标对应",
+      "standard": "GB/T 10609.2",
+      "severity": "medium",
+      "question": "装配图中球标（balloons）数量是否与明细栏条目对应、是否有明细栏条目未引球标或球标号不存在于明细栏。数据缺失时判 uncertain。"
+    },
+    {
+      "id": "consistency",
+      "title": "图号与名称一致性",
+      "standard": "企业制图规范",
+      "severity": "medium",
+      "question": "文件名中的图号（如 5D.070.001）与标题栏/明细栏中的图号是否一致；图纸名称与引用模型名称是否一致。"
+    }
+  ]
+}

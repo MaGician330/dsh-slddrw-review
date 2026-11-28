@@ -1,0 +1,12 @@
+- insert:
+    - id: slddrw-standard-check
+      name: dsh-slddrw-review
+      config:
+        provider: ''
+        model: ''
+        temperature: 0.1
+        maxTokens: 2500
+        timeoutMs: 900000
+        solidWorksDir: 'D:\ProgramFiles\SOLIDWORKS Corp\SOLIDWORKS'
+        reportDir: ''
+        reasoningEffort: low

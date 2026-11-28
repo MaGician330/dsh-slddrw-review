@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "工程图规范检查",
+    "description": "调用本地 LM Studio 的 MechVL 模型，用结构化数据检查 SolidWorks 工程图是否符合 GB/T 制图规范，并输出逐项结论与报告。",
+    "detail": "docs/DETAIL.md"
+  }
+}

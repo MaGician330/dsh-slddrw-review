@@ -1,0 +1,53 @@
+{
+  "name": "dsh-slddrw-review",
+  "version": "1.1.0",
+  "private": false,
+  "description": "SolidWorks drawing review for DeepSeek Harness: reads .SLDDRW through the SOLIDWORKS API, pre-flags objective defects, and lets the DSH-selected LLM judge a GB/T-style drafting checklist. No images.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "scripts",
+    "standards",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "solidworks",
+    "slddrw",
+    "drawing-checker",
+    "engineering-drawings",
+    "gbt",
+    "cad",
+    "quality-assurance"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-name/dsh-slddrw-review.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "engines": {
+      "dsh": ">=0.1.7-rc.1"
+    }
+  }
+}
