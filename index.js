@@ -1,4 +1,4 @@
-// slddrw-standard-check
+// dsh-slddrw-review
 //
 // Reads a SolidWorks drawing (.SLDDRW) through the SolidWorks COM API, turns it into
 // a structured data digest (no images), has the LLM selected in DeepSeek Harness judge
@@ -45,7 +45,7 @@ const ALLOWED_SCALES = new Set([
   '2.5:1', '4:1', '10:1', '20:1', '40:1', '50:1', '100:1',
 ]);
 
-export const name = 'slddrw-standard-check';
+export const name = 'dsh-slddrw-review';
 
 const DEFAULTS = {
   provider: '',

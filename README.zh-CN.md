@@ -63,7 +63,7 @@
 plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 ```
 
-### 手动写入 profile（包名 @local/slddrw-standard-check）
+### 手动写入 profile
 
 ```jsonc
 // profile package.json
@@ -73,7 +73,7 @@ plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 ```yaml
 # cordis.patch.yml
 - insert:
-    - id: slddrw-standard-check
+    - id: dsh-slddrw-review
       name: dsh-slddrw-review
       config:
         provider: ''

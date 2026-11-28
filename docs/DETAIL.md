@@ -1,4 +1,4 @@
-# 工程图规范检查（slddrw-standard-check）
+# 工程图规范检查（dsh-slddrw-review）
 
 用 SolidWorks API 静默读取 `.SLDDRW` 的结构化数据（不导出图片、不做 OCR），先计算确定性预标记，再交给 **DSH 当前选择的模型**逐项判定 GB/T 制图规范与车间可读性。模型不限定：DeepSeek API、任意 OpenAI 兼容端点、LM Studio / Ollama 本地模型都行。
 

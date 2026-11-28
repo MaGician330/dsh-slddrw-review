@@ -1,5 +1,5 @@
 - insert:
-    - id: slddrw-standard-check
+    - id: dsh-slddrw-review
       name: dsh-slddrw-review
       config:
         provider: ''

@@ -73,7 +73,7 @@ The extractor runs through `powershell.exe` and the SOLIDWORKS interop assemblie
 plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 ```
 
-### Manual profile entry (package name @local/slddrw-standard-check)
+### Manual profile entry
 
 Add the package to your DSH profile `package.json` and reference it from `cordis.patch.yml`:
 
@@ -85,7 +85,7 @@ Add the package to your DSH profile `package.json` and reference it from `cordis
 ```yaml
 # cordis.patch.yml
 - insert:
-    - id: slddrw-standard-check
+    - id: dsh-slddrw-review
       name: dsh-slddrw-review
       config:
         provider: ''
