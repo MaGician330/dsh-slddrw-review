@@ -4,6 +4,10 @@
 
 不导出 PDF、不截图、不做 OCR；所有数字都来自模型数据，因此“打印值与模型值不一致”的尺寸能被当作事实标记，而不是靠看图猜测。
 
+![示例报告](docs/review-demo.png)
+
+*真实运行结果：`5D.070.001_Stiffener.SLDDRW`，10 项通过、1 项不符合（3 个孔没有直径/孔标注）、12 项待确认。图片由该次运行的 `result.json` 经 `tools/make-demo.mjs` 渲染。*
+
 ---
 
 ## 检查内容
@@ -52,7 +56,7 @@
 
 ### 本地目录安装（推荐）
 
-1. 克隆仓库到固定位置，例如 `D:\tools\dsh-slddrw-review`。
+1. 克隆仓库到固定位置，例如 `C:\path\to\dsh-slddrw-review`。
 2. 在 DSH 中打开 **插件 → 添加插件 → 安装本地目录**，选择仓库文件夹。
 3. 确认插件行已启用。
 4. 直接让助手检查图纸。
@@ -60,7 +64,7 @@
 ### 用 DSH 工具安装
 
 ```text
-plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
+plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 ```
 
 ### 手动写入 profile
@@ -69,7 +73,7 @@ plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 
 ```jsonc
 // profile package.json
-"dependencies": { "dsh-slddrw-review": "link:D:/tools/dsh-slddrw-review" }
+"dependencies": { "dsh-slddrw-review": "link:C:/path/to/dsh-slddrw-review" }
 ```
 
 ```yaml

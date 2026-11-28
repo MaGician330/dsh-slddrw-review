@@ -12,6 +12,10 @@
 
 No PDF rendering, no image export, no OCR. Every number in the review comes from the model data, so a dimension whose printed value was typed over is caught as a fact, not guessed from a picture.
 
+![Sample review report](docs/review-demo.png)
+
+*A real run on `5D.070.001_Stiffener.SLDDRW`: 10 pass, 1 fail (three holes with no diameter callout), 12 uncertain. Rendered from the run's `result.json` by `tools/make-demo.mjs`.*
+
 ---
 
 ## What it checks
@@ -62,7 +66,7 @@ The extractor runs through `powershell.exe` and the SOLIDWORKS interop assemblie
 
 ### As a local plugin (recommended while iterating)
 
-1. Clone this repository somewhere stable, e.g. `D:\tools\dsh-slddrw-review`.
+1. Clone this repository somewhere stable, e.g. `C:\path\to\dsh-slddrw-review`.
 2. In DeepSeek Harness open **Plugins → Add plugin**, choose **install a local directory**, and select the repository folder.
 3. Enable the plugin row if it is not enabled yet.
 4. Ask the agent to check a drawing.
@@ -70,7 +74,7 @@ The extractor runs through `powershell.exe` and the SOLIDWORKS interop assemblie
 ### From the command line (DSH tool)
 
 ```text
-plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
+plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 ```
 
 ### Manual profile entry
@@ -79,7 +83,7 @@ Add the package to your DSH profile `package.json` and reference it from `cordis
 
 ```jsonc
 // profile package.json
-"dependencies": { "dsh-slddrw-review": "link:D:/tools/dsh-slddrw-review" }
+"dependencies": { "dsh-slddrw-review": "link:C:/path/to/dsh-slddrw-review" }
 ```
 
 ```yaml
