@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Drawing standards check",
-    "description": "Checks SolidWorks drawings against GB/T drafting standards with a local MechVL model, using structured drawing data instead of exported images.",
+    "description": "Reads SOLIDWORKS drawing data through the API (no images) and has the model selected in DeepSeek Harness judge GB/T drafting standards and shop-floor review items, with per-item verdicts and a report.",
     "detail": "docs/DETAIL.md"
   }
 }
