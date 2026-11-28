@@ -75,7 +75,7 @@ plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 
 ### Manual profile entry
 
-Add the package to your DSH profile `package.json` and reference it from `cordis.patch.yml`:
+Add the package to your DSH profile `package.json` and reference it from `cordis.patch.yml`. The package name and the plugin row id are both `dsh-slddrw-review`:
 
 ```jsonc
 // profile package.json
@@ -90,7 +90,15 @@ Add the package to your DSH profile `package.json` and reference it from `cordis
       config:
         provider: ''
         model: ''
+        temperature: 0.1
+        maxTokens: 2500
+        reasoningEffort: low
+        timeoutMs: 900000
+        solidWorksDir: 'D:\ProgramFiles\SOLIDWORKS Corp\SOLIDWORKS'
+        reportDir: ''
 ```
+
+The repository root **is** the plugin package: `package.json`, `cordis.patch.yml`, `index.js` and the extractor all live at the top level, so installing the cloned folder is enough.
 
 ---
 
@@ -108,7 +116,7 @@ The agent calls:
 {
   "drawing": "D:\\work\\5D.070.001_Stiffener.SLDDRW",
   "provider": "lmstudio",
-  "model": "mechvl-4b-rl@q8_0",
+  "model": "your-model-id",
   "openArtifacts": true
 }
 ```
@@ -123,7 +131,7 @@ The agent calls:
 Output is a compact per-item verdict in the chat plus a Markdown report on disk:
 
 ```text
-工程图规范性检查：...（lmstudio/mechvl-4b-rl@q8_0）
+工程图规范性检查：...（lmstudio/your-model-id）
 通过 8 / 不符合 1 / 待确认 14
 ❌ 孔标注完整性：3 个孔特征没有任何直径/孔标注
 ...

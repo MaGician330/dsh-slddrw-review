@@ -65,6 +65,8 @@ plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
 
 ### 手动写入 profile
 
+包名与插件行 id 都是 `dsh-slddrw-review`：
+
 ```jsonc
 // profile package.json
 "dependencies": { "dsh-slddrw-review": "link:D:/tools/dsh-slddrw-review" }
@@ -78,7 +80,15 @@ plugin_manager install_bundle target=D:\tools\dsh-slddrw-review
       config:
         provider: ''
         model: ''
+        temperature: 0.1
+        maxTokens: 2500
+        reasoningEffort: low
+        timeoutMs: 900000
+        solidWorksDir: 'D:\ProgramFiles\SOLIDWORKS Corp\SOLIDWORKS'
+        reportDir: ''
 ```
+
+仓库根目录**就是**插件包本身：`package.json`、`cordis.patch.yml`、`index.js` 与提取脚本都在顶层，克隆后直接安装该目录即可。
 
 ---
 
