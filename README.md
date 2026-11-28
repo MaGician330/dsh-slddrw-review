@@ -217,6 +217,7 @@ index.js                     tool registration, prompts, guards, report writer
 scripts/SldExtract.cs        C# extractor (SOLIDWORKS COM API)
 scripts/extract-drawing.ps1  compiles the extractor and writes digest.json
 standards/gbt-drawing.json   default checklist
+tools/make-demo.mjs          renders a result.json into the README screenshot
 docs/DETAIL.md               plugin page shown in DSH
 locale/                      display metadata
 ```
@@ -226,6 +227,14 @@ Compile check without SOLIDWORKS running:
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\extract-drawing.ps1 `
   -Drawing "C:\path\drawing.SLDDRW" -Out ".\digest.json"
+```
+
+Regenerate the README screenshot from any run:
+
+```powershell
+node tools/make-demo.mjs .slddrw-check\<run>\result.json docs\review-demo.html
+msedge --headless=new --disable-gpu --hide-scrollbars --window-size=1280,1960 `
+  --screenshot=docs\review-demo.png "file:///<repo>/docs/review-demo.html"
 ```
 
 ---
