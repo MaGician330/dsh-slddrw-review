@@ -4,16 +4,27 @@
 
 ## 工具
 
-`slddrw_standard_check`
+`slddrw_find_drawings`：列出工作区（或 `root`）下的 `.SLDDRW`，只做文件发现，不启动 SolidWorks、不调用模型。
 
 | 参数 | 说明 |
 |---|---|
-| `drawing` | `.SLDDRW` 路径，绝对路径或相对当前工作目录 |
+| `root` | 搜索根目录，默认当前工作区 |
+| `nameFilter` | 只返回文件名包含该字符串的图纸 |
+| `limit` / `offset` | 分页（默认 100，最大 500） |
+
+`slddrw_standard_check`：检查文件、目录或通配符；不传路径时自动搜索工作区。
+
+| 参数 | 说明 |
+|---|---|
+| `drawing` | `.SLDDRW` 文件、目录或通配符（如 `D:\图纸\**\*.SLDDRW`）；相对路径按 `root`/工作区解析 |
+| `root` | 搜索根目录，默认当前工作区 |
+| `limit` / `offset` | 每次最多检查几张（默认 1，最大 10）与跳过数；结果里的 `batch.nextOffset` 用于续跑 |
+| `nameFilter` | 只检查文件名包含该字符串的图纸 |
 | `checklist` | 可选，自定义检查项 JSON 路径；默认使用内置 GB/T 清单 |
 | `provider` / `model` | 可选，本次调用覆盖模型；不填则用 DSH 当前选择 |
 | `openArtifacts` | 默认 `true`，保留 digest.json 与 result.json |
 
-返回逐项结论（符合 / 不符合 / 待确认）、依据、建议，以及 Markdown 报告路径。
+返回逐项结论（符合 / 不符合 / 待确认）、依据、建议，以及 Markdown 报告路径；批量时每张图纸一条结果，单张失败不会中断其余图纸。
 
 ## 前置条件
 
