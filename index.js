@@ -707,7 +707,11 @@ async function runCheck(ctx, config, file, checklist, selection, modelLabel, bas
   const digestPath = path.join(workDir, 'digest.json');
   await runExtractor(file, digestPath, config);
 
-  const digest = JSON.parse(fs.readFileSync(digestPath, 'utf8'));
+  const digestText = fs.existsSync(digestPath) ? fs.readFileSync(digestPath, 'utf8').trim() : '';
+  if (!digestText) {
+    throw new Error('提取失败：SolidWorks 没有返回数据（可能被占用、弹窗阻塞或超时）。请关闭弹窗后单独重试这张图纸。');
+  }
+  const digest = JSON.parse(digestText);
   if (!digest.file || !digest.sheets?.length) {
     throw new Error(`提取结果缺少图纸数据：${JSON.stringify(digest.errors ?? [])}`);
   }
@@ -734,11 +738,20 @@ async function runCheck(ctx, config, file, checklist, selection, modelLabel, bas
     const first = await attempt(config, prompts.user);
     content = first.text;
     try {
+      if (!String(content).trim()) throw new Error('模型返回空内容');
       parsed = parseJsonLoose(content);
     } catch {
-      const retryUser = `${prompts.user}\n\n上一次输出不是合法 JSON。请只输出一个 JSON 对象，键为 overall、summary、items，不要任何其他文字。`;
-      const second = await attempt(config, retryUser);
+      // Reasoning models can spend the whole budget on thinking and return no text;
+      // retry once without reasoning and with a larger budget before giving up.
+      const retryUser = `${prompts.user}\n\n上一次没有返回可解析的 JSON。请直接输出一个 JSON 对象，键为 overall、summary、items，不要任何其他文字。`;
+      const retryCfg = {
+        ...config,
+        reasoningEffort: '',
+        maxTokens: Math.max(4000, Number(config.maxTokens || 0) * 2),
+      };
+      const second = await attempt(retryCfg, retryUser);
       content = second.text;
+      if (!String(content).trim()) throw new Error('模型返回空内容（重试后仍为空，请换模型或提高 maxTokens）');
       parsed = parseJsonLoose(content);
     }
   } finally {
