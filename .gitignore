@@ -5,3 +5,7 @@ dist/
 .DS_Store
 Thumbs.db
 docs/review-demo.html
+.idea/
+.vscode/
+*.suo
+*.user
