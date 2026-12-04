@@ -69,6 +69,88 @@ function rel(p) {
   return path.isAbsolute(p) ? p : path.resolve(process.cwd(), p);
 }
 
+function stripQuotes(value) {
+  return String(value ?? '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+}
+
+const SKIP_DIRS = new Set(['node_modules', '.git', '.slddrw-check', '.idea', '.vscode', '$recycle.bin']);
+
+// Recursively collect .SLDDRW files under a directory, sorted for stable batching.
+function walkDrawings(root, nameFilter = '') {
+  const found = [];
+  const filter = String(nameFilter || '').trim().toLowerCase();
+  const visit = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name.toLowerCase())) visit(full);
+      } else if (entry.isFile() && /\.slddrw$/i.test(entry.name)) {
+        if (!filter || entry.name.toLowerCase().includes(filter)) found.push(full);
+      }
+    }
+  };
+  visit(root);
+  found.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  return found;
+}
+
+// Expand an absolute glob such as D:\drawings\**\*.SLDDRW under its fixed prefix.
+function expandGlob(globAbs) {
+  const escaped = globAbs
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\u0001')
+    .replace(/\*/g, '[^\\\\/]*')
+    .replace(/\?/g, '.')
+    .replace(/\u0001/g, '.*');
+  const re = new RegExp(`^${escaped}$`, 'i');
+  const wildcardAt = globAbs.search(/[*?]/);
+  const prefix = wildcardAt >= 0 ? globAbs.slice(0, wildcardAt) : globAbs;
+  const base = prefix.endsWith(path.sep) ? prefix : path.dirname(prefix);
+  if (!fs.existsSync(base)) return [];
+  const results = [];
+  const visit = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name.toLowerCase())) visit(full);
+      } else if (entry.isFile() && re.test(full)) {
+        results.push(full);
+      }
+    }
+  };
+  visit(base);
+  results.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  return results;
+}
+
+// Default discovery root is the Session working directory, not the host process cwd
+// (the process cwd is the DSH profile directory and is almost never what the user means).
+async function resolveBase(ctx, exec, root) {
+  const raw = stripQuotes(root);
+  if (raw && path.isAbsolute(raw)) return raw;
+  let cwd = process.cwd();
+  try {
+    const wd = ctx.get('workingDirectory');
+    if (wd && exec && exec.agent && typeof wd.ensure === 'function') {
+      const resolved = await wd.ensure(exec.agent, exec.signal);
+      if (resolved) cwd = resolved;
+    }
+  } catch { }
+  return raw ? path.resolve(cwd, raw) : cwd;
+}
+
 function timestamp() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -615,21 +697,118 @@ function writeReport(dir, digest, result, meta) {
   return reportPath;
 }
 
+async function runCheck(ctx, config, file, checklist, selection, modelLabel, base, args) {
+  const stem = path.basename(file, path.extname(file));
+  // Reports live next to the drawing by default, which is where the user looks.
+  const reportRoot = config.reportDir ? path.resolve(base, stripQuotes(config.reportDir)) : path.dirname(file);
+  const workDir = path.join(reportRoot, '.slddrw-check', `${stem}-${timestamp()}`);
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const digestPath = path.join(workDir, 'digest.json');
+  await runExtractor(file, digestPath, config);
+
+  const digest = JSON.parse(fs.readFileSync(digestPath, 'utf8'));
+  if (!digest.file || !digest.sheets?.length) {
+    throw new Error(`提取结果缺少图纸数据：${JSON.stringify(digest.errors ?? [])}`);
+  }
+
+  const s = summarize(digest);
+  const digestForPrompt = buildDigestForPrompt(digest, s);
+  const prompts = buildPrompts(checklist, digest, digestForPrompt, s.facts);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`判定超时（${config.timeoutMs} ms）`)), config.timeoutMs);
+  let content = '';
+  let parsed;
+  try {
+    const attempt = async (cfg, userText) => {
+      try {
+        return await callLlm(ctx, selection, cfg, prompts.system, userText, controller.signal);
+      } catch (err) {
+        if (/reasoning|思考|INVALID_REQUEST/i.test(String(err && err.message))) {
+          return callLlm(ctx, selection, { ...cfg, reasoningEffort: '' }, prompts.system, userText, controller.signal);
+        }
+        throw err;
+      }
+    };
+    const first = await attempt(config, prompts.user);
+    content = first.text;
+    try {
+      parsed = parseJsonLoose(content);
+    } catch {
+      const retryUser = `${prompts.user}\n\n上一次输出不是合法 JSON。请只输出一个 JSON 对象，键为 overall、summary、items，不要任何其他文字。`;
+      const second = await attempt(config, retryUser);
+      content = second.text;
+      parsed = parseJsonLoose(content);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const result = normalizeResult(parsed, checklist);
+  applyFactGuards(result.items, s.facts);
+  result.counts = { pass: 0, fail: 0, uncertain: 0 };
+  for (const it of result.items) result.counts[it.status] += 1;
+  result.overall = result.counts.fail > 0 ? 'fail' : result.counts.uncertain > 0 ? 'warning' : 'pass';
+  if (result.overall === 'fail' && !/不符合/.test(result.summary)) {
+    const failed = result.items.filter((it) => it.status === 'fail').map((it) => it.title).slice(0, 4).join('、');
+    result.summary = `存在 ${result.counts.fail} 项不符合：${failed}`;
+  }
+  const reportPath = writeReport(workDir, digest, result, {
+    model: modelLabel,
+    checklist,
+    facts: s.facts,
+  });
+
+  if (args.openArtifacts !== false) {
+    fs.writeFileSync(path.join(workDir, 'result.json'), JSON.stringify(result, null, 2), 'utf8');
+  }
+
+  return {
+    ok: true,
+    drawing: file,
+    model: modelLabel,
+    overall: result.overall,
+    summary: result.summary,
+    counts: result.counts,
+    items: result.items,
+    facts: s.facts,
+    artifacts: { workDir, digest: digestPath, report: reportPath },
+    reportPath,
+    warnings: digest.errors ?? [],
+  };
+}
+
 export function apply(ctx, rawConfig) {
   const config = { ...DEFAULTS, ...(rawConfig ?? {}) };
   ctx.effect(() => {
     const dispose = ctx.tools.register({
       name: 'slddrw_standard_check',
       description:
-        '检查 SolidWorks 工程图（.SLDDRW）是否符合制图规范：通过 SolidWorks API 静默读取（不保存、不改图纸）图幅、比例、视图、尺寸、公差、注释、符号、明细栏、图层等结构化数据，交给 DSH 当前选择的模型（可在插件配置里指定 provider/model）逐项判定 GB/T 规范符合性，返回逐项结论并生成 Markdown 报告。不导出、不读取图片。',
+        '检查 SolidWorks 工程图（.SLDDRW）是否符合制图规范：通过 SolidWorks API 静默读取（不保存、不改图纸）图幅、比例、视图、尺寸、公差、注释、符号、明细栏、图层等结构化数据，交给 DSH 当前选择的模型（可在插件配置里指定 provider/model）逐项判定 GB/T 规范符合性，返回逐项结论并生成 Markdown 报告。支持传文件、目录或通配符；不传路径时自动搜索工作区；上百张图纸可用 limit/offset 分批。不导出、不读取图片。',
       parameters: {
         type: 'object',
-        required: ['drawing'],
         properties: {
           drawing: {
             type: 'string',
             description:
-              '一张 .SLDDRW 工程图的完整路径（绝对路径优先）。一次调用只检查一张图纸；多张图纸请逐张多次调用。路径不要带引号。示例：D:\\work\\5D.070.001_Stiffener.SLDDRW',
+              '要检查的图纸：可以是 .SLDDRW 文件路径、一个目录、或通配符（如 D:\\图纸\\**\\*.SLDDRW）。省略时自动在工作区（root）下查找。路径可带引号，工具会自动去掉。',
+          },
+          root: {
+            type: 'string',
+            description: '图纸所在根目录，默认是当前工作区。配合 limit/offset 可分批检查上百张图纸。',
+          },
+          limit: {
+            type: 'number',
+            description: '本次最多检查几张（默认 1，最大 10）。目录/通配符输入时按顺序取前 limit 张。',
+          },
+          offset: {
+            type: 'number',
+            description: '跳过前 offset 张（默认 0），用于分批续跑。结果里的 batch.nextOffset 可直接用作下一次的 offset。',
+          },
+          nameFilter: {
+            type: 'string',
+            description: '可选：只检查文件名包含该字符串的图纸（不区分大小写），例如 "8D.070"。',
           },
           checklist: {
             type: 'string',
@@ -662,6 +841,18 @@ export function apply(ctx, rawConfig) {
         },
         render(args, value) {
           const icon = (s) => (s === 'pass' ? '✅' : s === 'fail' ? '❌' : '⚠️');
+          const results = Array.isArray(value.results) ? value.results : [];
+          if (results.length > 1 || (results.length === 1 && !results[0].ok)) {
+            const lines = results.map((r) => {
+              if (!r.ok) return `❌ ${r.drawing ?? ''}：${r.error ?? '失败'}`;
+              return `${icon(r.overall)} ${r.drawing ?? ''}：通过 ${r.counts?.pass ?? 0} / 不符合 ${r.counts?.fail ?? 0} / 待确认 ${r.counts?.uncertain ?? 0}`;
+            });
+            const b = value.batch ?? {};
+            const tail = b.remaining > 0
+              ? `\n还有 ${b.remaining} 张未检查，下次用 offset=${b.nextOffset} 继续。`
+              : '';
+            return [{ type: 'text', text: `工程图规范性检查（${value.model ?? ''}）\n${lines.join('\n')}${tail}` }];
+          }
           const head = `工程图规范性检查：${value.drawing ?? ''}（${value.model ?? ''}）`;
           const body = (value.items ?? [])
             .map((it) => `${icon(it.status)} ${it.title}：${it.evidence || it.status}`)
@@ -670,134 +861,158 @@ export function apply(ctx, rawConfig) {
         },
       },
       timeoutMs: config.timeoutMs,
-      async execute(rawArgs) {
+      async execute(rawArgs, exec) {
         const args = rawArgs ?? {};
-        // Models sometimes pass the path under another key, as a one-element array,
-        // or wrapped in quotes; normalize all of that before resolving.
-        let drawing = args.drawing ?? args.path ?? args.file ?? args.drawingPath ?? args.slddrw;
-        if (Array.isArray(drawing)) {
-          if (drawing.length === 1) {
-            drawing = drawing[0];
-          } else {
-            throw new Error(
-              `一次只能检查一张图纸（收到 ${drawing.length} 个路径）。请逐张调用本工具，每次的 drawing 参数只传一个 .SLDDRW 完整路径。`,
-            );
-          }
-        }
-        if (typeof drawing !== 'string') {
-          drawing = drawing == null ? '' : String(drawing);
-        }
-        drawing = drawing.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
-        if (!drawing) {
-          throw new Error(
-            '缺少 drawing 参数。请传入一张 .SLDDRW 工程图的完整路径，例如 {"drawing":"D:\\\\work\\\\5D.070.001_Stiffener.SLDDRW"}；多张图纸请逐张调用。',
-          );
-        }
-        const drawingPath = path.isAbsolute(drawing) ? drawing : rel(drawing);
-        if (!fs.existsSync(drawingPath)) {
-          throw new Error(
-            `找不到工程图文件：${drawingPath}。请确认盘符、目录名（含中文）与文件名是否正确；也可以先用 glob（**/*.SLDDRW）找到文件，再把其完整路径作为 drawing 传入。`,
-          );
-        }
-        if (fs.statSync(drawingPath).isDirectory()) {
-          throw new Error(
-            `${drawingPath} 是一个目录。请改为传入该目录下某个 .SLDDRW 文件的完整路径（可先用 glob **/*.SLDDRW 查找）。`,
-          );
-        }
-        if (!/\.slddrw$/i.test(drawingPath)) {
-          throw new Error(`${drawingPath} 不是 .SLDDRW 工程图文件。请传入 .SLDDRW 文件的完整路径。`);
-        }
-        drawing = drawingPath;
+        const base = await resolveBase(ctx, exec, args.root);
 
-        const checklistPath = args.checklist ? rel(String(args.checklist)) : DEFAULT_CHECKLIST;
+        let spec = args.drawing ?? args.path ?? args.file ?? args.drawingPath ?? args.slddrw ?? args.folder ?? args.dir;
+        if (Array.isArray(spec)) {
+          if (spec.length !== 1) {
+            throw new Error(`一次调用最多检查 10 张图纸；收到 ${spec.length} 个路径。请用 root + limit/offset 分批，或逐张调用。`);
+          }
+          spec = spec[0];
+        }
+        spec = stripQuotes(spec);
+
+        // Accept a file, a directory, a glob, or nothing (search the workspace root).
+        let candidates = [];
+        if (spec && /[*?]/.test(spec)) {
+          const absGlob = path.isAbsolute(spec) ? spec : path.resolve(base, spec);
+          candidates = expandGlob(absGlob);
+          if (!candidates.length) throw new Error(`没有匹配到 .SLDDRW：${absGlob}。可先调用 slddrw_find_drawings 列出图纸。`);
+        } else if (spec) {
+          const full = path.isAbsolute(spec) ? spec : path.resolve(base, spec);
+          if (fs.existsSync(full) && fs.statSync(full).isDirectory()) {
+            candidates = walkDrawings(full, args.nameFilter);
+            if (!candidates.length) throw new Error(`${full} 下没有找到 .SLDDRW 文件。`);
+          } else if (fs.existsSync(full)) {
+            if (!/\.slddrw$/i.test(full)) throw new Error(`${full} 不是 .SLDDRW 工程图文件。`);
+            candidates = [full];
+          } else {
+            throw new Error(`找不到工程图文件：${full}。可先调用 slddrw_find_drawings（root 传目录）列出所有 .SLDDRW，再挑选路径。`);
+          }
+        } else {
+          candidates = walkDrawings(base, args.nameFilter);
+          if (!candidates.length) throw new Error(`在 ${base} 下没有找到 .SLDDRW 文件。请用 root 指定图纸所在目录。`);
+        }
+
+        const offset = Math.max(0, Number(args.offset) || 0);
+        const limit = Math.min(10, Math.max(1, Number(args.limit) || 1));
+        const selected = candidates.slice(offset, offset + limit);
+        const remaining = Math.max(0, candidates.length - offset - selected.length);
+
+        const checklistPath = args.checklist
+          ? path.resolve(base, stripQuotes(String(args.checklist)))
+          : DEFAULT_CHECKLIST;
         if (!fs.existsSync(checklistPath)) throw new Error(`找不到检查项文件：${checklistPath}`);
         const checklist = JSON.parse(fs.readFileSync(checklistPath, 'utf8'));
 
-        const stem = path.basename(drawing, path.extname(drawing));
-        // Reports live next to the drawing by default, which is where the user looks.
-        const baseDir = config.reportDir ? rel(config.reportDir) : path.join(path.dirname(drawing), '.slddrw-check');
-        const workDir = path.join(baseDir, `${stem}-${timestamp()}`);
-        fs.mkdirSync(workDir, { recursive: true });
-
-        const digestPath = path.join(workDir, 'digest.json');
-        await runExtractor(drawing, digestPath, config);
-
-        const digest = JSON.parse(fs.readFileSync(digestPath, 'utf8'));
-        if (!digest.file || !digest.sheets?.length) {
-          throw new Error(`提取结果缺少图纸数据：${JSON.stringify(digest.errors ?? [])}`);
-        }
-
-        const s = summarize(digest);
-        const digestForPrompt = buildDigestForPrompt(digest, s);
-        const prompts = buildPrompts(checklist, digest, digestForPrompt, s.facts);
         const selection = resolveSelection(ctx, config, args);
         const modelLabel = selection.provider && selection.model ? `${selection.provider}/${selection.model}` : '未选择';
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error(`判定超时（${config.timeoutMs} ms）`)), config.timeoutMs);
-        let content = '';
-        let parsed;
-        try {
-          const attempt = async (cfg, userText) => {
-            try {
-              return await callLlm(ctx, selection, cfg, prompts.system, userText, controller.signal);
-            } catch (err) {
-              if (/reasoning|思考|INVALID_REQUEST/i.test(String(err && err.message))) {
-                return callLlm(ctx, selection, { ...cfg, reasoningEffort: '' }, prompts.system, userText, controller.signal);
-              }
-              throw err;
-            }
-          };
-          const first = await attempt(config, prompts.user);
-          content = first.text;
+        const results = [];
+        for (const file of selected) {
           try {
-            parsed = parseJsonLoose(content);
-          } catch {
-            const retryUser = `${prompts.user}\n\n上一次输出不是合法 JSON。请只输出一个 JSON 对象，键为 overall、summary、items，不要任何其他文字。`;
-            const second = await attempt(config, retryUser);
-            content = second.text;
-            parsed = parseJsonLoose(content);
+            results.push(await runCheck(ctx, config, file, checklist, selection, modelLabel, base, args));
+          } catch (err) {
+            results.push({ ok: false, drawing: file, error: String((err && err.message) || err) });
           }
-        } finally {
-          clearTimeout(timer);
         }
 
-        const result = normalizeResult(parsed, checklist);
-        applyFactGuards(result.items, s.facts);
-        result.counts = { pass: 0, fail: 0, uncertain: 0 };
-        for (const it of result.items) result.counts[it.status] += 1;
-        result.overall = result.counts.fail > 0 ? 'fail' : result.counts.uncertain > 0 ? 'warning' : 'pass';
-        if (result.overall === 'fail' && !/不符合/.test(result.summary)) {
-          const failed = result.items.filter((it) => it.status === 'fail').map((it) => it.title).slice(0, 4).join('、');
-          result.summary = `存在 ${result.counts.fail} 项不符合：${failed}`;
-        }
-        const reportPath = writeReport(workDir, digest, result, {
+        const batch = {
+          root: base,
+          found: candidates.length,
+          offset,
+          checked: selected.length,
+          remaining,
+          nextOffset: remaining > 0 ? offset + selected.length : null,
+        };
+        const first = results.find((r) => r.ok) ?? results[0] ?? {};
+        const payload = {
+          ok: results.length > 0 && results.every((r) => r.ok),
+          drawing: first.drawing,
           model: modelLabel,
-          checklist,
-          facts: s.facts,
-        });
+          overall: first.overall,
+          summary: first.summary,
+          counts: first.counts,
+          items: first.items,
+          facts: first.facts,
+          artifacts: first.artifacts,
+          reportPath: first.reportPath,
+          warnings: first.warnings ?? [],
+          results,
+          batch,
+        };
+        return results.length === 1 && results[0].ok ? { ...results[0], results, batch } : payload;
+      },
+    });
 
-        if (args.openArtifacts !== false) {
-          fs.writeFileSync(path.join(workDir, 'result.json'), JSON.stringify(result, null, 2), 'utf8');
-        }
-
+    const disposeFind = ctx.tools.register({
+      name: 'slddrw_find_drawings',
+      description:
+        '列出工作区或指定目录下的 SolidWorks 工程图（.SLDDRW），只做文件发现、不启动 SolidWorks、不调用模型，返回绝对路径列表，供 slddrw_standard_check 使用。root 省略时使用当前工作区。',
+      parameters: {
+        type: 'object',
+        properties: {
+          root: {
+            type: 'string',
+            description: '要搜索的根目录，默认当前工作区。',
+          },
+          nameFilter: {
+            type: 'string',
+            description: '可选：只返回文件名包含该字符串的图纸（不区分大小写），例如 "8D.070"。',
+          },
+          limit: {
+            type: 'number',
+            description: '最多返回多少条（默认 100，最大 500）。',
+          },
+          offset: {
+            type: 'number',
+            description: '跳过前 offset 条（默认 0）。',
+          },
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: true,
+          properties: {
+            root: { type: 'string' },
+            total: { type: 'number' },
+            returned: { type: 'number' },
+            paths: { type: 'array' },
+          },
+        },
+        render(args, value) {
+          const lines = (value.paths ?? []).map((p, i) => `${i + 1}. ${p}`);
+          const tail = value.nextOffset ? `\n还有 ${value.remaining} 张，nextOffset=${value.nextOffset}` : '';
+          return [{ type: 'text', text: `在 ${value.root} 下找到 ${value.total} 张 .SLDDRW\n${lines.join('\n')}${tail}` }];
+        },
+      },
+      async execute(rawArgs, exec) {
+        const args = rawArgs ?? {};
+        const base = await resolveBase(ctx, exec, args.root);
+        if (!fs.existsSync(base)) throw new Error(`目录不存在：${base}`);
+        if (!fs.statSync(base).isDirectory()) throw new Error(`${base} 不是目录，请传 root 目录。`);
+        const all = walkDrawings(base, args.nameFilter);
+        const offset = Math.max(0, Number(args.offset) || 0);
+        const limit = Math.min(500, Math.max(1, Number(args.limit) || 100));
+        const paths = all.slice(offset, offset + limit);
         return {
-          ok: true,
-          drawing,
-          model: modelLabel,
-          overall: result.overall,
-          summary: result.summary,
-          counts: result.counts,
-          items: result.items,
-          facts: s.facts,
-          artifacts: { workDir, digest: digestPath, report: reportPath },
-          reportPath,
-          warnings: digest.errors ?? [],
+          root: base,
+          total: all.length,
+          returned: paths.length,
+          offset,
+          remaining: Math.max(0, all.length - offset - paths.length),
+          nextOffset: all.length > offset + paths.length ? offset + paths.length : null,
+          paths,
         };
       },
     });
+
     return () => {
       dispose();
+      disposeFind();
     };
   });
 }

@@ -98,15 +98,31 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 
 ## 使用
 
+安装后有两个工具：
+
+- `slddrw_find_drawings`：列出工作区或指定目录下的 `.SLDDRW`，只做文件发现，不启动 SolidWorks、不调用模型。
+- `slddrw_standard_check`：检查单张、整个目录或通配符；不传 `drawing` 时自动搜索工作区。
+
 ```text
 检查 D:\work\5D.070.001_Stiffener.SLDDRW 是否符合制图规范
+检查 D:\work\图纸\ 下的所有图纸          → 目录输入，配合 limit 分批
+检查工作区下的所有图纸                    → 不传路径，自动搜索
+```
+
+上百张图纸时用 `root` + `limit` / `offset` 分批，返回里的 `batch.nextOffset` 直接作为下一次的 `offset`：
+
+```json
+{ "root": "D:\\work\\图纸\\", "limit": 3, "offset": 0 }
 ```
 
 工具参数：
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `drawing` | 是 | `.SLDDRW` 路径，绝对或相对工作目录 |
+| `drawing` | 否 | `.SLDDRW` 文件、目录或通配符（如 `D:\图纸\**\*.SLDDRW`）；相对路径按 `root`/工作区解析 |
+| `root` | 否 | 搜索根目录，默认当前工作区 |
+| `limit` / `offset` | 否 | 每次最多检查几张（默认 1，最大 10）与跳过数 |
+| `nameFilter` | 否 | 只检查文件名包含该字符串的图纸，如 `8D.070` |
 | `checklist` | 否 | 自定义清单 JSON；默认用内置 GB/T 清单 |
 | `provider` / `model` | 否 | 本次调用覆盖模型；不填则用 DSH 当前选择的模型 |
 | `openArtifacts` | 否 | 是否保留 `digest.json` / `result.json`（默认是） |

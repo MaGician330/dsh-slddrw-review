@@ -108,10 +108,15 @@ The repository root **is** the plugin package: `package.json`, `cordis.patch.yml
 
 ## Usage
 
-Once installed, the tool is available to the agent as `slddrw_standard_check`:
+Once installed, two tools are available to the agent:
+
+- `slddrw_find_drawings` — list `.SLDDRW` files under the workspace (or a given `root`). Fast: no SOLIDWORKS, no model.
+- `slddrw_standard_check` — check one drawing, a folder, or a glob. `drawing` is optional: without it the tool searches the workspace.
 
 ```text
 检查 D:\work\5D.070.001_Stiffener.SLDDRW 是否符合制图规范
+检查 D:\work\图纸\ 下的所有图纸          → 目录输入，配合 limit 分批
+检查工作区下的所有图纸                    → 不传路径，自动搜索
 ```
 
 The agent calls:
@@ -125,9 +130,20 @@ The agent calls:
 }
 ```
 
+Batch call for hundreds of drawings:
+
+```json
+{ "root": "D:\\work\\图纸\\", "limit": 3, "offset": 0 }
+```
+
+The result carries `batch: { found, checked, remaining, nextOffset }`; pass `nextOffset` as the next `offset` to continue.
+
 | Parameter | Required | Meaning |
 | --- | --- | --- |
-| `drawing` | yes | `.SLDDRW` path, absolute or relative to the working directory |
+| `drawing` | no | `.SLDDRW` file, directory, or glob (`D:\图纸\**\*.SLDDRW`); relative paths resolve against `root`/workspace |
+| `root` | no | Search root, defaults to the session workspace |
+| `limit` / `offset` | no | Batch size (default 1, max 10) and how many to skip |
+| `nameFilter` | no | Only files whose name contains this string, e.g. `8D.070` |
 | `checklist` | no | Path to a custom checklist JSON; defaults to the bundled GB/T set |
 | `provider` / `model` | no | Override the model for this call; otherwise the model selected in DSH is used |
 | `openArtifacts` | no | Keep `digest.json` / `result.json` in the report folder (default `true`) |
