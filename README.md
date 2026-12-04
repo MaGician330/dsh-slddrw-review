@@ -7,7 +7,7 @@
 1. opens it silently in SOLIDWORKS (no save, no modification),
 2. pulls sheets, views, dimensions, tolerances, notes, GD&T, datum tags, tables, layers, custom properties and the referenced part's bounding box,
 3. computes **deterministic pre-flags** (overridden dimensions, dangling annotations, undefined datums, missing overall sizes, holes without diameter callouts…),
-4. asks **the LLM you already selected in DSH** (DeepSeek, OpenAI-compatible, LM Studio, Ollama-style local models — whatever provider is configured) to judge a checklist,
+4. asks a **judge model chosen at check time** to evaluate the checklist — the default `modelMode: ask` flow asks you first (API or local), and it can differ from the model that generates the tasks, to save tokens. DeepSeek, OpenAI-compatible, LM Studio, Ollama-style local models — whatever provider is configured works,
 5. writes a Markdown report plus JSON artifacts next to the drawing.
 
 No PDF rendering, no image export, no OCR. Every number in the review comes from the model data, so a dimension whose printed value was typed over is caught as a fact, not guessed from a picture.
@@ -45,7 +45,8 @@ SOLIDWORKS drawing (.SLDDRW)
    │                 part bounding box, per-view outline
    │  JavaScript: summarize + deterministic pre-flags
    ├─► prompts (checklist + facts + digest)
-   │  DSH LLM service: the model selected in the app, or provider/model from config
+   │  DSH LLM service: judge model picked at check time
+   │                 (ask user / API preset / local preset / DSH current)
    └─► report.md + result.json  in <drawing folder>\.slddrw-check\<name>-<timestamp>\
 ```
 
@@ -56,7 +57,7 @@ The extractor runs through `powershell.exe` and the SOLIDWORKS interop assemblie
 ## Requirements
 
 - **Windows** with **SOLIDWORKS** installed (tested on SOLIDWORKS 2025; any version that ships `api\redist\SolidWorks.Interop.sldworks.dll`).
-- **DeepSeek Harness** with at least one usable model (DeepSeek API, an OpenAI-compatible endpoint, or a local LM Studio/Ollama model).
+- **DeepSeek Harness** with at least one usable model (DeepSeek API, an OpenAI-compatible endpoint, or a local LM Studio/Ollama model). Task generation uses the DSH main model; the judge model for checks is chosen independently (ask by default, or pinned to an API/local preset).
 - PowerShell 5.1 and .NET Framework 4.x (both ship with Windows).
 - The remote desktop caution: SOLIDWORKS automation needs an interactive desktop. Do not disconnect an RDP session while a review is running.
 
@@ -94,6 +95,12 @@ Add the package to your DSH profile `package.json` and reference it from `cordis
       config:
         provider: ''
         model: ''
+        modelMode: 'ask'
+        apiProvider: ''
+        apiModel: ''
+        localProvider: ''
+        localModel: ''
+        askModelOnce: true
         temperature: 0.1
         maxTokens: 2500
         reasoningEffort: low
@@ -145,7 +152,8 @@ The result carries `batch: { found, checked, remaining, nextOffset }`; pass `nex
 | `limit` / `offset` | no | Batch size (default 1, max 10) and how many to skip |
 | `nameFilter` | no | Only files whose name contains this string, e.g. `8D.070` |
 | `checklist` | no | Path to a custom checklist JSON; defaults to the bundled GB/T set |
-| `provider` / `model` | no | Override the model for this call; otherwise the model selected in DSH is used |
+| `modelMode` | no | How the judge model is picked: `ask` (default — returns options to relay to the user, re-invoke with the choice; asked once per session) / `api` (the `apiProvider`+`apiModel` preset) / `local` (the `localProvider`+`localModel` preset) / `dsh` (the model selected in DSH) / `custom` |
+| `provider` / `model` | no | Explicit judge model for this call, highest priority; independent of the task-generation model |
 | `openArtifacts` | no | Keep `digest.json` / `result.json` in the report folder (default `true`) |
 
 Output is a compact per-item verdict in the chat plus a Markdown report on disk:
@@ -168,8 +176,12 @@ Plugin config (all optional):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `provider` | `''` | LLM provider route, e.g. `deepseek`, `lmstudio`. Empty = use the model selected in DSH |
-| `model` | `''` | Model id for that provider. Empty = use the model selected in DSH |
+| `modelMode` | `ask` | How the judge model for the check phase is picked: `ask` = ask the user (once per session); `api`/`local` = use the preset; `dsh` = the model selected in DSH; `custom` = per call |
+| `apiProvider` / `apiModel` | `''` | Preset used by `modelMode: api` (e.g. `deepseek` + `deepseek-chat`) |
+| `localProvider` / `localModel` | `''` | Preset used by `modelMode: local` (e.g. `lmstudio` + `qwen3.5-9b`) |
+| `askModelOnce` | `true` | Remember the user's choice for the session so batch reruns don't re-ask; `false` = ask every call |
+| `provider` | `''` | (legacy, kept compatible) a fixed judge model when set; empty = follow `modelMode` |
+| `model` | `''` | (legacy, kept compatible) the fixed model id |
 | `temperature` | `0.1` | Sampling temperature |
 | `maxTokens` | `2500` | Completion budget; raise it for more checklist items |
 | `reasoningEffort` | `low` | Passed to reasoning models; retried without it when the model cannot disable thinking |
@@ -220,8 +232,10 @@ Any JSON with this shape works; pass its path as `checklist`:
 | --- | --- |
 | `SolidWorks interop assembly not found` | Point `solidWorksDir` at the folder that contains `api\redist\SolidWorks.Interop.sldworks.dll` |
 | `没有可用的 LLM` | Select a model in DSH, or set `provider` + `model` in the plugin config or the tool call |
+| First check returns `needModelChoice` | That is the default ask flow: relay the options to the user and re-invoke with `modelMode` (or `provider`/`model`); pin `modelMode` or `provider`+`model` in the config to skip the question |
 | `该模型始终思考，不支持关闭思考` | Set `reasoningEffort` to `low`/`high`/`max`; the tool retries without the field otherwise |
 | Review hangs during extraction | Keep the desktop session active; check for a modal dialog in SOLIDWORKS |
+| `同名文档已在 SolidWorks 中打开` (same-titled document already open) | A drawing/assembly with the same name is open in the running SOLIDWORKS session, often from another folder; SOLIDWORKS forbids two same-titled documents per session — close them (or SOLIDWORKS) and retry. When the path matches exactly, the tool attaches to the already-open drawing instead |
 | Model returns invalid JSON | Raise `maxTokens`, or use a stronger model; the tool retries once with a repair prompt |
 
 ---

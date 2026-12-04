@@ -9,3 +9,4 @@ docs/review-demo.html
 .vscode/
 *.suo
 *.user
+diag-open-docs.ps1

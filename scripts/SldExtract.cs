@@ -82,6 +82,50 @@ public static class SldExtract
                 int errs = 0, warns = 0;
                 int opts = (int)swOpenDocOptions_e.swOpenDocOptions_Silent;
                 model = (IModelDoc2)sw.OpenDoc6(drawingPath, (int)swDocumentTypes_e.swDocDRAWING, opts, "", ref errs, ref warns);
+                if (model == null && (errs & 65536) != 0) // swFileWithSameTitleAlreadyOpen
+                {
+                    // A same-titled document is already open in this SolidWorks session and
+                    // OpenDoc6 refuses to return ours. Attach when the exact path matches;
+                    // otherwise report which open document blocks us, so the user can close it.
+                    try { model = sw.GetOpenDocumentByName(drawingPath) as IModelDoc2; } catch { }
+                    if (model != null)
+                    {
+                        openedHere = false;
+                        errors.Add("attached to the already-open drawing instead of reopening");
+                    }
+                    else
+                    {
+                        string stem = Path.GetFileNameWithoutExtension(drawingPath);
+                        try
+                        {
+                            object[] docs = sw.GetDocuments() as object[];
+                            if (docs != null)
+                            {
+                                var conflicts = new List<string>();
+                                foreach (object d in docs)
+                                {
+                                    IModelDoc2 md = d as IModelDoc2;
+                                    if (md == null) continue;
+                                    string t = "";
+                                    try { t = md.GetTitle(); } catch { }
+                                    if (!string.IsNullOrEmpty(t) &&
+                                        (t == stem || t.StartsWith(stem)))
+                                    {
+                                        string p = "";
+                                        try { p = md.GetPathName(); } catch { }
+                                        conflicts.Add(p != "" ? p : t);
+                                    }
+                                }
+                                if (conflicts.Count > 0)
+                                {
+                                    errors.Add("同名文档已在 SolidWorks 中打开（SolidWorks 不允许同会话打开两个同名文档），请先关闭："
+                                        + string.Join("；", conflicts.ToArray()));
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
                 if (model == null)
                 {
                     errors.Add("OpenDoc6 returned null; errs=" + errs + " warns=" + warns);

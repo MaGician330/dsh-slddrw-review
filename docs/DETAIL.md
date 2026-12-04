@@ -1,6 +1,6 @@
 # 工程图规范检查（dsh-slddrw-review）
 
-用 SolidWorks API 静默读取 `.SLDDRW` 的结构化数据（不导出图片、不做 OCR），先计算确定性预标记，再交给 **DSH 当前选择的模型**逐项判定 GB/T 制图规范与车间可读性。模型不限定：DeepSeek API、任意 OpenAI 兼容端点、LM Studio / Ollama 本地模型都行。
+用 SolidWorks API 静默读取 `.SLDDRW` 的结构化数据（不导出图片、不做 OCR），先计算确定性预标记，再交给**检查阶段选定的判定模型**逐项判定 GB/T 制图规范与车间可读性。判定模型可与生成任务的主模型不同（默认先询问用户，选 API 或本地均可，目的即节省 token）：DeepSeek API、任意 OpenAI 兼容端点、LM Studio / Ollama 本地模型都行。
 
 ## 工具
 
@@ -21,7 +21,8 @@
 | `limit` / `offset` | 每次最多检查几张（默认 1，最大 10）与跳过数；结果里的 `batch.nextOffset` 用于续跑 |
 | `nameFilter` | 只检查文件名包含该字符串的图纸 |
 | `checklist` | 可选，自定义检查项 JSON 路径；默认使用内置 GB/T 清单 |
-| `provider` / `model` | 可选，本次调用覆盖模型；不填则用 DSH 当前选择 |
+| `modelMode` | 判定（检查图纸）模型的选择方式：`ask`（默认，先向用户询问再带参重调，同一会话只问一次）/ `api`（用 `apiProvider`+`apiModel` 预设）/ `local`（用 `localProvider`+`localModel` 预设）/ `dsh`（沿用 DSH 当前模型）/ `custom` |
+| `provider` / `model` | 可选，本次调用显式指定判定模型，优先级最高；与生成任务的主模型无关 |
 | `openArtifacts` | 默认 `true`，保留 digest.json 与 result.json |
 
 返回逐项结论（符合 / 不符合 / 待确认）、依据、建议，以及 Markdown 报告路径；批量时每张图纸一条结果，单张失败不会中断其余图纸。
@@ -29,7 +30,7 @@
 ## 前置条件
 
 - SolidWorks 已安装（默认 `D:\ProgramFiles\SOLIDWORKS Corp\SOLIDWORKS`，可用 `solidWorksDir` 修改）。
-- 在 DeepSeek Harness 里选择可用的模型；也可以在插件配置里写死 `provider` + `model`（例如 `lmstudio` + `qwen3.5-9b`），或按次传参覆盖。
+- 在 DeepSeek Harness 里选择可用的模型（生成任务用主模型）；检查判定模型默认先询问用户（API 或本地，同一会话只问一次）。也可在插件配置里固定：`modelMode: local/api/dsh` 配合预设（`localProvider`+`localModel` 或 `apiProvider`+`apiModel`），或沿用旧键写死 `provider` + `model`（例如 `lmstudio` + `qwen3.5-9b`）；调用时传 `modelMode` 或 `provider`/`model` 可再覆盖。
 - 工程图可以被 SolidWorks 打开；提取过程静默打开、不保存修改。
 
 ## 检查项（22 项，见 standards/gbt-drawing.json）

@@ -50,6 +50,12 @@ export const name = 'dsh-slddrw-review';
 const DEFAULTS = {
   provider: '',
   model: '',
+  modelMode: 'ask',
+  apiProvider: '',
+  apiModel: '',
+  localProvider: '',
+  localModel: '',
+  askModelOnce: true,
   temperature: 0.1,
   maxTokens: 2500,
   reasoningEffort: 'low',
@@ -59,6 +65,14 @@ const DEFAULTS = {
 };
 
 export const inject = ['tools', 'llm'];
+
+// Judge-model choice remembered for this DSH session so batch reruns don't re-ask.
+// In-memory only, never persisted; reset through the test helper below.
+let sessionChoice = null;
+
+export function _resetSessionChoiceForTest() {
+  sessionChoice = null;
+}
 
 function clip(value, max) {
   const s = String(value ?? '');
@@ -414,15 +428,89 @@ function buildPrompts(checklist, digest, digestForPrompt, facts) {
   return { system, user };
 }
 
-function resolveSelection(ctx, cfg, args) {
-  if (args && args.provider && args.model) return { provider: String(args.provider), model: String(args.model) };
-  if (cfg.provider && cfg.model) return { provider: cfg.provider, model: cfg.model };
+function dshSelection(ctx) {
   try {
     const svc = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined;
     const sel = svc && typeof svc.currentSelection === 'function' ? svc.currentSelection() : undefined;
-    if (sel && sel.provider && sel.model) return { provider: sel.provider, model: sel.model };
+    if (sel && sel.provider && sel.model) return { provider: String(sel.provider), model: String(sel.model) };
   } catch { }
   return { provider: '', model: '' };
+}
+
+// Options offered to the user when the judge model must be chosen. Presets only appear
+// when configured; DSH's current selection and a custom provider/model always do.
+function buildModelOptions(ctx, cfg) {
+  const options = [];
+  if (cfg.apiProvider && cfg.apiModel) {
+    options.push({ mode: 'api', label: 'API 模型', provider: String(cfg.apiProvider), model: String(cfg.apiModel) });
+  }
+  if (cfg.localProvider && cfg.localModel) {
+    options.push({ mode: 'local', label: '本地模型', provider: String(cfg.localProvider), model: String(cfg.localModel) });
+  }
+  const dsh = dshSelection(ctx);
+  if (dsh.provider && dsh.model) {
+    options.push({ mode: 'dsh', label: '沿用 DSH 当前模型', provider: dsh.provider, model: dsh.model });
+  }
+  options.push({ mode: 'custom', label: '自定义', provider: '', model: '' });
+  return options;
+}
+
+// Judge-model resolution for the drawing-check phase. The generation-phase model (the
+// DSH current selection) is only one of the choices, so the check can run on a cheap
+// local model instead. Priority: per-call provider/model → per-call modelMode →
+// legacy fixed config (provider/model) → config modelMode preset → session memory →
+// ask the user (needModelChoice).
+function resolveSelection(ctx, cfg, args) {
+  const preset = (kind) => {
+    if (kind === 'api' && cfg.apiProvider && cfg.apiModel) {
+      return { provider: String(cfg.apiProvider), model: String(cfg.apiModel) };
+    }
+    if (kind === 'local' && cfg.localProvider && cfg.localModel) {
+      return { provider: String(cfg.localProvider), model: String(cfg.localModel) };
+    }
+    return null;
+  };
+  const fromMode = (mode) => {
+    if (mode === 'api' || mode === 'local') {
+      const p = preset(mode);
+      if (p) return { ...p, mode };
+      return {
+        needsChoice: true,
+        mode,
+        reason: `配置里没有设置 ${mode === 'api' ? 'apiProvider/apiModel' : 'localProvider/localModel'}`,
+      };
+    }
+    if (mode === 'dsh') {
+      const sel = dshSelection(ctx);
+      if (sel.provider && sel.model) return { ...sel, mode };
+      return { needsChoice: true, mode, reason: 'DSH 当前没有选择模型' };
+    }
+    if (mode === 'custom') {
+      return { needsChoice: true, mode, reason: 'custom 模式需要同时传 provider 和 model' };
+    }
+    return { needsChoice: true, mode: 'ask' };
+  };
+
+  if (args && args.provider && args.model) {
+    const sel = { provider: String(args.provider), model: String(args.model), mode: 'custom' };
+    sessionChoice = sel;
+    return sel;
+  }
+  const argsMode = String(args?.modelMode ?? '').trim().toLowerCase();
+  if (argsMode && argsMode !== 'ask') {
+    const sel = fromMode(argsMode);
+    if (!sel.needsChoice) sessionChoice = sel;
+    return sel;
+  }
+  if (cfg.provider && cfg.model) {
+    return { provider: String(cfg.provider), model: String(cfg.model), mode: 'config-fixed' };
+  }
+  const cfgMode = String(cfg.modelMode ?? '').trim().toLowerCase();
+  if (cfgMode && cfgMode !== 'ask') return fromMode(cfgMode);
+  if (cfg.askModelOnce !== false && sessionChoice) {
+    return { ...sessionChoice, mode: sessionChoice.mode ?? 'remembered' };
+  }
+  return { needsChoice: true, mode: 'ask', options: buildModelOptions(ctx, cfg) };
 }
 
 async function callLlm(ctx, selection, cfg, system, user, signal) {
@@ -798,7 +886,7 @@ export function apply(ctx, rawConfig) {
     const dispose = ctx.tools.register({
       name: 'slddrw_standard_check',
       description:
-        '检查 SolidWorks 工程图（.SLDDRW）是否符合制图规范：通过 SolidWorks API 静默读取（不保存、不改图纸）图幅、比例、视图、尺寸、公差、注释、符号、明细栏、图层等结构化数据，交给 DSH 当前选择的模型（可在插件配置里指定 provider/model）逐项判定 GB/T 规范符合性，返回逐项结论并生成 Markdown 报告。支持传文件、目录或通配符；不传路径时自动搜索工作区；上百张图纸可用 limit/offset 分批。不导出、不读取图片。',
+        '检查 SolidWorks 工程图（.SLDDRW）是否符合制图规范：通过 SolidWorks API 静默读取（不保存、不改图纸）图幅、比例、视图、尺寸、公差、注释、符号、明细栏、图层等结构化数据，交给 DSH 当前选择的模型（可在插件配置里指定 provider/model）逐项判定 GB/T 规范符合性，返回逐项结论并生成 Markdown 报告。支持传文件、目录或通配符；不传路径时自动搜索工作区；上百张图纸可用 limit/offset 分批。不导出、不读取图片。判定（检查）模型可与生成任务的主模型不同：默认 modelMode=ask 时工具会在启动 SolidWorks 之前返回 needModelChoice 选项，需向用户转述并在其选择后带 modelMode（或 provider/model）重新调用；也可在插件配置中固定 API 或本地模型节省 token。',
       parameters: {
         type: 'object',
         properties: {
@@ -831,13 +919,18 @@ export function apply(ctx, rawConfig) {
             type: 'boolean',
             description: '是否在报告目录中保留提取数据 digest.json 与 result.json（默认 true）。',
           },
+          modelMode: {
+            type: 'string',
+            enum: ['ask', 'api', 'local', 'dsh', 'custom'],
+            description: '判定（检查图纸）模型的选择方式，可与生成任务的主模型不同：ask=先向用户询问（默认，返回选项后重调）；api=用插件配置的 apiProvider/apiModel；local=用配置的 localProvider/localModel；dsh=沿用 DSH 当前选择的模型；custom=用本次传入的 provider/model。',
+          },
           provider: {
             type: 'string',
-            description: '可选：本次判定使用的 LLM provider（如 lmstudio）。默认用 DSH 当前选择的模型。',
+            description: '可选：本次判定使用的 LLM provider（如 lmstudio、deepseek）。与 model 同时传入时优先级最高。',
           },
           model: {
             type: 'string',
-            description: '可选：本次判定使用的模型 id。与 provider 同时设置时覆盖 DSH 当前选择。',
+            description: '可选：本次判定使用的模型 id。与 provider 同时传入时覆盖一切默认与配置。',
           },
         },
       },
@@ -853,6 +946,18 @@ export function apply(ctx, rawConfig) {
           },
         },
         render(args, value) {
+          if (value && value.needModelChoice) {
+            const opts = Array.isArray(value.options) ? value.options : [];
+            const lines = opts.map((o, i) => {
+              if (o.mode === 'custom') return `${i + 1}. 自定义：直接给出 provider 和 model`;
+              return `${i + 1}. ${o.label ?? o.mode}：${o.provider ?? ''}/${o.model ?? ''}`;
+            });
+            const reason = value.reason ? `\n原因：${value.reason}` : '';
+            return [{
+              type: 'text',
+              text: `⚠️ ${value.prompt ?? '请选择检查判定用的模型'}（这不是错误，SolidWorks 尚未启动）${reason}\n${lines.join('\n')}\n请向用户转述以上选项，用户选择后带 modelMode（或 provider/model）重新调用本工具。`,
+            }];
+          }
           const icon = (s) => (s === 'pass' ? '✅' : s === 'fail' ? '❌' : '⚠️');
           const results = Array.isArray(value.results) ? value.results : [];
           if (results.length > 1 || (results.length === 1 && !results[0].ok)) {
@@ -920,7 +1025,29 @@ export function apply(ctx, rawConfig) {
         if (!fs.existsSync(checklistPath)) throw new Error(`找不到检查项文件：${checklistPath}`);
         const checklist = JSON.parse(fs.readFileSync(checklistPath, 'utf8'));
 
+        // Ask which model should judge the drawings BEFORE SolidWorks is launched, so
+        // the question costs no extraction time. The agent relays the options to the
+        // user and re-invokes with modelMode (or provider/model).
         const selection = resolveSelection(ctx, config, args);
+        if (selection.needsChoice) {
+          return {
+            ok: true,
+            needModelChoice: true,
+            prompt: '请选择检查判定用的模型（可与生成任务的主模型不同）',
+            reason: selection.reason ?? '',
+            options: Array.isArray(selection.options) && selection.options.length
+              ? selection.options
+              : buildModelOptions(ctx, config),
+            batch: {
+              root: base,
+              found: candidates.length,
+              offset,
+              checked: 0,
+              remaining: selected.length,
+              nextOffset: offset,
+            },
+          };
+        }
         const modelLabel = selection.provider && selection.model ? `${selection.provider}/${selection.model}` : '未选择';
 
         const results = [];
@@ -1030,4 +1157,4 @@ export function apply(ctx, rawConfig) {
   });
 }
 
-export { summarize, buildDigestForPrompt, buildPrompts, normalizeResult, applyFactGuards };
+export { summarize, buildDigestForPrompt, buildPrompts, normalizeResult, applyFactGuards, resolveSelection, buildModelOptions };

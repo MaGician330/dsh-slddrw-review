@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "工程图规范检查",
-    "description": "通过 SolidWorks API 读取工程图结构化数据（不导出图片），由你在 DSH 中选择的模型逐项判定 GB/T 制图规范与车间可读性，输出逐项结论与报告。",
+    "description": "通过 SolidWorks API 读取工程图结构化数据（不导出图片），由检查阶段选定的判定模型（先询问用户，API 或本地均可，可与生成任务的主模型不同）逐项判定 GB/T 制图规范与车间可读性，输出逐项结论与报告。",
     "detail": "docs/DETAIL.md"
   }
 }

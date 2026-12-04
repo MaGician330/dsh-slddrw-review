@@ -4,6 +4,12 @@
       config:
         provider: ''
         model: ''
+        modelMode: 'ask'
+        apiProvider: ''
+        apiModel: ''
+        localProvider: ''
+        localModel: ''
+        askModelOnce: true
         temperature: 0.1
         maxTokens: 2500
         timeoutMs: 900000

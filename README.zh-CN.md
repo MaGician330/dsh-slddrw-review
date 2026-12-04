@@ -1,6 +1,6 @@
 # SolidWorks 工程图规范检查（DeepSeek Harness 插件）
 
-**用 SOLIDWORKS 的真实数据审查工程图，而不是截图。** 本插件为 [DeepSeek Harness](https://github.com/deepseek-ai) 增加 `slddrw_standard_check` 工具：静默打开 `.SLDDRW`，提取图幅、视图、尺寸、公差、注释、形位公差、基准、表格、图层、自定义属性与零件包围盒，计算确定性预标记，然后交给**你在 DSH 里选择的模型**逐条判定检查清单，最后在工作区生成 Markdown 报告与 JSON 数据。
+**用 SOLIDWORKS 的真实数据审查工程图，而不是截图。** 本插件为 [DeepSeek Harness](https://github.com/deepseek-ai) 增加 `slddrw_standard_check` 工具：静默打开 `.SLDDRW`，提取图幅、视图、尺寸、公差、注释、形位公差、基准、表格、图层、自定义属性与零件包围盒，计算确定性预标记，然后交给**检查阶段选定的判定模型**逐条判定检查清单（默认先询问用户选 API 还是本地，可与生成任务的主模型不同，节省 token），最后在工作区生成 Markdown 报告与 JSON 数据。
 
 不导出 PDF、不截图、不做 OCR；所有数字都来自模型数据，因此“打印值与模型值不一致”的尺寸能被当作事实标记，而不是靠看图猜测。
 
@@ -35,7 +35,7 @@
   ├─► digest.json（图幅/视图/尺寸/公差/注释/形位公差/基准/表格/图层/自定义属性/包围盒）
   │  JS：汇总 + 确定性预标记
   ├─► 提示词（清单 + 事实 + 数据）
-  │  DSH 的 llm 服务：用你在应用里选的模型，或配置里的 provider/model
+  │  DSH 的 llm 服务：判定模型在检查前选定（询问用户 / 配置预设 / 传参指定，API 或本地均可，可与主模型不同）
   └─► report.md + result.json（<图纸目录>\.slddrw-check\<图名>-<时间>\）
 ```
 
@@ -46,7 +46,7 @@
 ## 环境要求
 
 - **Windows** + **SOLIDWORKS**（2025 已验证；只要带 `api\redist\SolidWorks.Interop.sldworks.dll` 的版本均可）。
-- **DeepSeek Harness** 中至少有一个可用模型（DeepSeek API、OpenAI 兼容端点、LM Studio / Ollama 本地模型均可）。
+- **DeepSeek Harness** 中至少有一个可用模型（DeepSeek API、OpenAI 兼容端点、LM Studio / Ollama 本地模型均可）。生成任务用 DSH 主模型；检查判定模型独立选择（默认询问，可固定 API 或本地）。
 - PowerShell 5.1 与 .NET Framework 4.x（Windows 自带）。
 - 注意：SOLIDWORKS 自动化需要交互桌面，检查运行期间不要断开远程桌面。
 
@@ -84,6 +84,12 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
       config:
         provider: ''
         model: ''
+        modelMode: 'ask'
+        apiProvider: ''
+        apiModel: ''
+        localProvider: ''
+        localModel: ''
+        askModelOnce: true
         temperature: 0.1
         maxTokens: 2500
         reasoningEffort: low
@@ -124,7 +130,8 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 | `limit` / `offset` | 否 | 每次最多检查几张（默认 1，最大 10）与跳过数 |
 | `nameFilter` | 否 | 只检查文件名包含该字符串的图纸，如 `8D.070` |
 | `checklist` | 否 | 自定义清单 JSON；默认用内置 GB/T 清单 |
-| `provider` / `model` | 否 | 本次调用覆盖模型；不填则用 DSH 当前选择的模型 |
+| `modelMode` | 否 | 判定模型选择方式：`ask`（默认，先向用户询问再带参重调，同一会话只问一次）/ `api` / `local` / `dsh` / `custom` |
+| `provider` / `model` | 否 | 本次调用显式指定判定模型，优先级最高；与生成任务的主模型无关 |
 | `openArtifacts` | 否 | 是否保留 `digest.json` / `result.json`（默认是） |
 
 返回逐项结论（符合 / 不符合 / 待确认）、依据、建议，并给出报告路径。报告包含预标记摘要与原始数据。
@@ -135,8 +142,12 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `provider` | 空 | LLM provider（如 `deepseek`、`lmstudio`）；空 = 用 DSH 当前模型 |
-| `model` | 空 | 模型 id；空 = 用 DSH 当前模型 |
+| `modelMode` | `ask` | 检查阶段判定模型的选择方式：`ask`=先向用户询问（同一会话只问一次）；`api`/`local`=用预设；`dsh`=沿用 DSH 当前模型；`custom`=每次传参 |
+| `apiProvider` / `apiModel` | 空 | `modelMode: api` 使用的 API 模型预设（如 `deepseek` + `deepseek-chat`） |
+| `localProvider` / `localModel` | 空 | `modelMode: local` 使用的本地模型预设（如 `lmstudio` + `qwen3.5-9b`） |
+| `askModelOnce` | `true` | 会话记忆用户选择，后续批量不再重复询问；`false` = 每次都问 |
+| `provider` | 空 | （旧键，兼容）写死后固定判定模型；空 = 走 modelMode 流程 |
+| `model` | 空 | （旧键，兼容）写死的模型 id |
 | `temperature` | `0.1` | 采样温度 |
 | `maxTokens` | `2500` | 输出上限，清单越长越要调大 |
 | `reasoningEffort` | `low` | 传给推理模型；不支持关闭思考的模型会自动去掉该参数重试 |
@@ -179,8 +190,10 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 | --- | --- |
 | 找不到 SolidWorks 互操作程序集 | 设置 `solidWorksDir` 指向含 `api\redist` 的目录 |
 | `没有可用的 LLM` | 在 DSH 里选一个模型，或配置/传参 `provider` + `model` |
+| 首次检查返回「请选择检查判定用的模型」 | 这是默认询问流程：向用户转述选项，选择后带 `modelMode`（或 `provider`/`model`）重调；不想被问就在配置里固定 `modelMode` 或 `provider`+`model` |
 | `该模型始终思考，不支持关闭思考` | 把 `reasoningEffort` 设为 `low`/`high`/`max`；否则工具会自动去掉该参数重试 |
 | 提取阶段卡住 | 保持桌面会话连接，检查 SOLIDWORKS 是否弹窗 |
+| 「同名文档已在 SolidWorks 中打开」 | 运行中的 SolidWorks 会话里开着同名（往往来自另一个文件夹）的图纸/装配体；SolidWorks 不允许同会话打开两个同名文档，关闭它们或整个 SolidWorks 后重试（若路径完全一致，工具会自动附加已打开的文档） |
 | 模型输出不是 JSON | 调大 `maxTokens` 或换更强的模型；工具会自动重试一次 |
 
 ---
