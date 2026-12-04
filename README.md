@@ -233,6 +233,7 @@ Any JSON with this shape works; pass its path as `checklist`:
 | `SolidWorks interop assembly not found` | Point `solidWorksDir` at the folder that contains `api\redist\SolidWorks.Interop.sldworks.dll` |
 | `没有可用的 LLM` | Select a model in DSH, or set `provider` + `model` in the plugin config or the tool call |
 | First check returns `needModelChoice` | That is the default ask flow: relay the options to the user and re-invoke with `modelMode` (or `provider`/`model`); pin `modelMode` or `provider`+`model` in the config to skip the question |
+| `value is not lossless JSON` | Fixed in 1.3.1: older builds left `undefined` in the tool output when a batch failed or a part drawing missed overall dimensions, so DSH rejected the whole result and hid the real per-drawing errors; upgrade to ≥1.3.1 to see them |
 | `该模型始终思考，不支持关闭思考` | Set `reasoningEffort` to `low`/`high`/`max`; the tool retries without the field otherwise |
 | Review hangs during extraction | Keep the desktop session active; check for a modal dialog in SOLIDWORKS |
 | `同名文档已在 SolidWorks 中打开` (same-titled document already open) | A drawing/assembly with the same name is open in the running SOLIDWORKS session, often from another folder; SOLIDWORKS forbids two same-titled documents per session — close them (or SOLIDWORKS) and retry. When the path matches exactly, the tool attaches to the already-open drawing instead |

@@ -191,6 +191,7 @@ plugin_manager install_bundle target=C:\path\to\dsh-slddrw-review
 | 找不到 SolidWorks 互操作程序集 | 设置 `solidWorksDir` 指向含 `api\redist` 的目录 |
 | `没有可用的 LLM` | 在 DSH 里选一个模型，或配置/传参 `provider` + `model` |
 | 首次检查返回「请选择检查判定用的模型」 | 这是默认询问流程：向用户转述选项，选择后带 `modelMode`（或 `provider`/`model`）重调；不想被问就在配置里固定 `modelMode` 或 `provider`+`model` |
+| 工具报 `value is not lossless JSON` | 1.3.1 已修复：旧版在批量全部失败或零件图缺总尺寸时返回值里含 `undefined`，被 DSH 整体拒收、每张图的真实报错被吞掉；升级到 ≥1.3.1 后失败原因会正常显示 |
 | `该模型始终思考，不支持关闭思考` | 把 `reasoningEffort` 设为 `low`/`high`/`max`；否则工具会自动去掉该参数重试 |
 | 提取阶段卡住 | 保持桌面会话连接，检查 SOLIDWORKS 是否弹窗 |
 | 「同名文档已在 SolidWorks 中打开」 | 运行中的 SolidWorks 会话里开着同名（往往来自另一个文件夹）的图纸/装配体；SolidWorks 不允许同会话打开两个同名文档，关闭它们或整个 SolidWorks 后重试（若路径完全一致，工具会自动附加已打开的文档） |

@@ -263,7 +263,7 @@ function summarize(digest) {
       const gap = Number.isFinite(nearest) ? Math.abs(nearest - c.value) / Math.max(1, c.value) : 1;
       return gap > 0.25;
     })
-    .map((c) => ({ value: c.value, source: c.source, view: c.view }));
+    .map((c) => ({ value: c.value, source: c.source, view: c.view ?? null }));
   const diameterDimensions = dims.filter((d) => d.dimType === 6).length;
   const overriddenDims = dims.filter((d) => d.overridden === 1);
   const danglingAnns = anns.filter((a) => a.dangling === 1);
@@ -880,6 +880,47 @@ async function runCheck(ctx, config, file, checklist, selection, modelLabel, bas
   };
 }
 
+// DSH validates every tool result as "lossless JSON": undefined values, non-finite
+// numbers, functions and symbols fail that check and the WHOLE result is rejected —
+// hiding the real per-drawing errors. Sanitizing at the return makes one stray
+// undefined (e.g. buried in facts) impossible to void the entire output.
+function sanitizeJson(value) {
+  if (value === undefined) return null;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [key, val] of Object.entries(value)) {
+      if (val === undefined) continue; // JSON.stringify would drop the key: lossy
+      out[key] = sanitizeJson(val);
+    }
+    return out;
+  }
+  return null; // functions, symbols, bigints and anything else non-serializable
+}
+
+// Batch summary payload. Every field defaults explicitly so a fully failed batch (or
+// a failure listed first) never leaves undefined holes in the tool output.
+function buildBatchPayload(results, modelLabel, batch) {
+  const first = results.find((r) => r.ok) ?? results[0] ?? {};
+  return {
+    ok: results.length > 0 && results.every((r) => r.ok),
+    drawing: first.drawing ?? null,
+    model: modelLabel,
+    overall: first.overall ?? null,
+    summary: first.summary ?? '',
+    counts: first.counts ?? null,
+    items: first.items ?? [],
+    facts: first.facts ?? null,
+    artifacts: first.artifacts ?? null,
+    reportPath: first.reportPath ?? null,
+    warnings: first.warnings ?? [],
+    results,
+    batch,
+  };
+}
+
 export function apply(ctx, rawConfig) {
   const config = { ...DEFAULTS, ...(rawConfig ?? {}) };
   ctx.effect(() => {
@@ -1030,7 +1071,7 @@ export function apply(ctx, rawConfig) {
         // user and re-invokes with modelMode (or provider/model).
         const selection = resolveSelection(ctx, config, args);
         if (selection.needsChoice) {
-          return {
+          return sanitizeJson({
             ok: true,
             needModelChoice: true,
             prompt: '请选择检查判定用的模型（可与生成任务的主模型不同）',
@@ -1046,7 +1087,7 @@ export function apply(ctx, rawConfig) {
               remaining: selected.length,
               nextOffset: offset,
             },
-          };
+          });
         }
         const modelLabel = selection.provider && selection.model ? `${selection.provider}/${selection.model}` : '未选择';
 
@@ -1067,23 +1108,10 @@ export function apply(ctx, rawConfig) {
           remaining,
           nextOffset: remaining > 0 ? offset + selected.length : null,
         };
-        const first = results.find((r) => r.ok) ?? results[0] ?? {};
-        const payload = {
-          ok: results.length > 0 && results.every((r) => r.ok),
-          drawing: first.drawing,
-          model: modelLabel,
-          overall: first.overall,
-          summary: first.summary,
-          counts: first.counts,
-          items: first.items,
-          facts: first.facts,
-          artifacts: first.artifacts,
-          reportPath: first.reportPath,
-          warnings: first.warnings ?? [],
-          results,
-          batch,
-        };
-        return results.length === 1 && results[0].ok ? { ...results[0], results, batch } : payload;
+        const payload = buildBatchPayload(results, modelLabel, batch);
+        return sanitizeJson(
+          results.length === 1 && results[0].ok ? { ...results[0], results, batch } : payload,
+        );
       },
     });
 
@@ -1138,7 +1166,7 @@ export function apply(ctx, rawConfig) {
         const offset = Math.max(0, Number(args.offset) || 0);
         const limit = Math.min(500, Math.max(1, Number(args.limit) || 100));
         const paths = all.slice(offset, offset + limit);
-        return {
+        return sanitizeJson({
           root: base,
           total: all.length,
           returned: paths.length,
@@ -1146,7 +1174,7 @@ export function apply(ctx, rawConfig) {
           remaining: Math.max(0, all.length - offset - paths.length),
           nextOffset: all.length > offset + paths.length ? offset + paths.length : null,
           paths,
-        };
+        });
       },
     });
 
@@ -1157,4 +1185,4 @@ export function apply(ctx, rawConfig) {
   });
 }
 
-export { summarize, buildDigestForPrompt, buildPrompts, normalizeResult, applyFactGuards, resolveSelection, buildModelOptions };
+export { summarize, buildDigestForPrompt, buildPrompts, normalizeResult, applyFactGuards, resolveSelection, buildModelOptions, sanitizeJson, buildBatchPayload };
