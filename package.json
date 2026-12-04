@@ -1,6 +1,6 @@
 {
   "name": "dsh-slddrw-review",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": false,
   "description": "SolidWorks drawing review for DeepSeek Harness: reads .SLDDRW through the SOLIDWORKS API, pre-flags objective defects, and lets the DSH-selected LLM judge a GB/T-style drafting checklist. No images.",
   "type": "module",
