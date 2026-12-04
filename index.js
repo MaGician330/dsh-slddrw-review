@@ -623,25 +623,30 @@ export function apply(ctx, rawConfig) {
       description:
         '检查 SolidWorks 工程图（.SLDDRW）是否符合制图规范：通过 SolidWorks API 静默读取（不保存、不改图纸）图幅、比例、视图、尺寸、公差、注释、符号、明细栏、图层等结构化数据，交给 DSH 当前选择的模型（可在插件配置里指定 provider/model）逐项判定 GB/T 规范符合性，返回逐项结论并生成 Markdown 报告。不导出、不读取图片。',
       parameters: {
-        drawing: {
-          type: 'string',
-          description: '工程图路径（.SLDDRW）。绝对路径，或相对当前工作目录的路径。',
-        },
-        checklist: {
-          type: 'string',
-          description: '可选：自定义检查项 JSON 文件路径；缺省使用内置 GB/T 检查项（standards/gbt-drawing.json）。',
-        },
-        openArtifacts: {
-          type: 'boolean',
-          description: '是否在报告目录中保留提取数据 digest.json 与 result.json（默认 true）。',
-        },
-        provider: {
-          type: 'string',
-          description: '可选：本次判定使用的 LLM provider（如 lmstudio）。默认用 DSH 当前选择的模型。',
-        },
-        model: {
-          type: 'string',
-          description: '可选：本次判定使用的模型 id。与 provider 同时设置时覆盖 DSH 当前选择。',
+        type: 'object',
+        required: ['drawing'],
+        properties: {
+          drawing: {
+            type: 'string',
+            description:
+              '一张 .SLDDRW 工程图的完整路径（绝对路径优先）。一次调用只检查一张图纸；多张图纸请逐张多次调用。路径不要带引号。示例：D:\\work\\5D.070.001_Stiffener.SLDDRW',
+          },
+          checklist: {
+            type: 'string',
+            description: '可选：自定义检查项 JSON 文件路径；缺省使用内置 GB/T 检查项（standards/gbt-drawing.json）。',
+          },
+          openArtifacts: {
+            type: 'boolean',
+            description: '是否在报告目录中保留提取数据 digest.json 与 result.json（默认 true）。',
+          },
+          provider: {
+            type: 'string',
+            description: '可选：本次判定使用的 LLM provider（如 lmstudio）。默认用 DSH 当前选择的模型。',
+          },
+          model: {
+            type: 'string',
+            description: '可选：本次判定使用的模型 id。与 provider 同时设置时覆盖 DSH 当前选择。',
+          },
         },
       },
       output: {
@@ -665,11 +670,44 @@ export function apply(ctx, rawConfig) {
         },
       },
       timeoutMs: config.timeoutMs,
-      async execute(args) {
-        const drawing = rel(String(args.drawing ?? ''));
-        if (!drawing) throw new Error('缺少参数 drawing：请提供 .SLDDRW 文件路径');
-        if (!fs.existsSync(drawing)) throw new Error(`找不到工程图文件：${drawing}`);
-        if (!/\.slddrw$/i.test(drawing)) throw new Error(`不是 .SLDDRW 文件：${drawing}`);
+      async execute(rawArgs) {
+        const args = rawArgs ?? {};
+        // Models sometimes pass the path under another key, as a one-element array,
+        // or wrapped in quotes; normalize all of that before resolving.
+        let drawing = args.drawing ?? args.path ?? args.file ?? args.drawingPath ?? args.slddrw;
+        if (Array.isArray(drawing)) {
+          if (drawing.length === 1) {
+            drawing = drawing[0];
+          } else {
+            throw new Error(
+              `一次只能检查一张图纸（收到 ${drawing.length} 个路径）。请逐张调用本工具，每次的 drawing 参数只传一个 .SLDDRW 完整路径。`,
+            );
+          }
+        }
+        if (typeof drawing !== 'string') {
+          drawing = drawing == null ? '' : String(drawing);
+        }
+        drawing = drawing.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+        if (!drawing) {
+          throw new Error(
+            '缺少 drawing 参数。请传入一张 .SLDDRW 工程图的完整路径，例如 {"drawing":"D:\\\\work\\\\5D.070.001_Stiffener.SLDDRW"}；多张图纸请逐张调用。',
+          );
+        }
+        const drawingPath = path.isAbsolute(drawing) ? drawing : rel(drawing);
+        if (!fs.existsSync(drawingPath)) {
+          throw new Error(
+            `找不到工程图文件：${drawingPath}。请确认盘符、目录名（含中文）与文件名是否正确；也可以先用 glob（**/*.SLDDRW）找到文件，再把其完整路径作为 drawing 传入。`,
+          );
+        }
+        if (fs.statSync(drawingPath).isDirectory()) {
+          throw new Error(
+            `${drawingPath} 是一个目录。请改为传入该目录下某个 .SLDDRW 文件的完整路径（可先用 glob **/*.SLDDRW 查找）。`,
+          );
+        }
+        if (!/\.slddrw$/i.test(drawingPath)) {
+          throw new Error(`${drawingPath} 不是 .SLDDRW 工程图文件。请传入 .SLDDRW 文件的完整路径。`);
+        }
+        drawing = drawingPath;
 
         const checklistPath = args.checklist ? rel(String(args.checklist)) : DEFAULT_CHECKLIST;
         if (!fs.existsSync(checklistPath)) throw new Error(`找不到检查项文件：${checklistPath}`);
