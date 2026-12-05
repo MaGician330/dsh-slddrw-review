@@ -1,7 +1,5 @@
 # SolidWorks Drawing Review for DeepSeek Harness
 
-> **English** | [简体中文](README.zh-CN.md)
-
 **A DSH plugin that reviews SOLIDWORKS drawings against drafting standards — from exact API data, not screenshots.**
 
 `dsh-slddrw-review` adds the `slddrw_standard_check` tool to [DeepSeek Harness](https://github.com/deepseek-ai). Open a `.SLDDRW`, and the tool:
