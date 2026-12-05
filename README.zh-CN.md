@@ -1,5 +1,7 @@
 # SolidWorks 工程图规范检查（DeepSeek Harness 插件）
 
+> [English](README.md) | **简体中文**
+
 **用 SOLIDWORKS 的真实数据审查工程图，而不是截图。** 本插件为 [DeepSeek Harness](https://github.com/deepseek-ai) 增加 `slddrw_standard_check` 工具：静默打开 `.SLDDRW`，提取图幅、视图、尺寸、公差、注释、形位公差、基准、表格、图层、自定义属性与零件包围盒，计算确定性预标记，然后交给**检查阶段选定的判定模型**逐条判定检查清单（默认先询问用户选 API 还是本地，可与生成任务的主模型不同，节省 token），最后在工作区生成 Markdown 报告与 JSON 数据。
 
 不导出 PDF、不截图、不做 OCR；所有数字都来自模型数据，因此“打印值与模型值不一致”的尺寸能被当作事实标记，而不是靠看图猜测。
