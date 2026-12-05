@@ -1,6 +1,6 @@
 # SolidWorks Drawing Review for DeepSeek Harness
 
-> [简体中文](README.zh-CN.md) | **English**
+> **English** | [简体中文](README.zh-CN.md)
 
 **A DSH plugin that reviews SOLIDWORKS drawings against drafting standards — from exact API data, not screenshots.**
 
